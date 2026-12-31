@@ -165,8 +165,11 @@ At `v0.1.0`, the repository includes:
   clipboard interactions, resource loading, horizontal overflow, and absence
   of external network requests
 
-The release workflow builds from the same tagged commit with checksum-pinned
-Blood 0.0.28 toolchains.
+The release workflow builds the Linux x86_64 archive from the tagged commit
+with a checksum-pinned Blood 0.0.28 toolchain. The macOS arm64 archive is built
+from the same tagged commit and pinned compiler on Apple-silicon macOS; both
+run the same 10 tests, selftest, lint, and clipboard smoke suite before
+packaging. Each archive has an adjacent `.sha256` file.
 
 ## Contributing
 

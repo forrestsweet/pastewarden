@@ -18,9 +18,11 @@ clipboard text in process memory, and declares no network capability.
 
 ## Verification
 
-Each target is built from this tag with checksum-pinned Blood 0.0.28. Release
-CI runs 10 Blood unit tests, `blood check`, `blood lint`, the eight-group
-selftest, and the clipboard integration smoke suite before packaging.
+The Linux x86_64 archive is built from this tag by Release CI with
+checksum-pinned Blood 0.0.28. Release CI runs 10 Blood unit tests,
+`blood check`, `blood lint`, the eight-group selftest, and the clipboard
+integration smoke suite before packaging. The macOS arm64 archive was built on
+Apple-silicon macOS with the same Blood 0.0.28 release and local test suite.
 
 ## Boundary
 
