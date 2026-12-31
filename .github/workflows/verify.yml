@@ -1,0 +1,59 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  blood:
+    name: Blood (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: blood-0.0.28-linux-x86_64.tar.gz
+            sha256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+          - os: macos-14
+            asset: blood-0.0.28-macos-arm64.tar.gz
+            sha256: 67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install checksum-pinned Blood 0.0.28
+        shell: bash
+        env:
+          BLOOD_ASSET: ${{ matrix.asset }}
+          BLOOD_SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/blood"
+          curl -fsSL --retry 3 \
+            "https://github.com/anomalyco/blood/releases/download/v0.0.28/$BLOOD_ASSET" \
+            -o "$RUNNER_TEMP/$BLOOD_ASSET"
+          if command -v sha256sum >/dev/null 2>&1; then
+            printf '%s  %s\n' "$BLOOD_SHA256" "$RUNNER_TEMP/$BLOOD_ASSET" | sha256sum -c -
+          else
+            printf '%s  %s\n' "$BLOOD_SHA256" "$RUNNER_TEMP/$BLOOD_ASSET" | shasum -a 256 -c -
+          fi
+          tar -xzf "$RUNNER_TEMP/$BLOOD_ASSET" -C "$RUNNER_TEMP/blood"
+          chmod +x "$RUNNER_TEMP/blood/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Verify Blood version
+        run: blood version
+      - name: Run Blood tests
+        run: blood test --all-errors
+      - name: Check
+        run: blood check --all-errors
+      - name: Lint
+        run: blood lint --all-errors
+      - name: Build
+        run: blood build pastewarden.main -o ./dist/pastewarden
+      - name: Selftest
+        run: ./dist/pastewarden selftest
+      - name: Clipboard integration smoke test
+        run: sh tests/smoke-clipboard.sh ./dist/pastewarden

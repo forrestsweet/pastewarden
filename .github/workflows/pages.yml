@@ -1,0 +1,58 @@
+name: Deploy browser scanner
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install checksum-pinned Blood 0.0.28
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset=blood-0.0.28-linux-x86_64.tar.gz
+          mkdir -p "$RUNNER_TEMP/blood"
+          curl -fsSL --retry 3 \
+            "https://github.com/anomalyco/blood/releases/download/v0.0.28/$asset" \
+            -o "$RUNNER_TEMP/$asset"
+          printf '%s  %s\n' \
+            '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b' \
+            "$RUNNER_TEMP/$asset" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/blood"
+          chmod +x "$RUNNER_TEMP/blood/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: blood test --all-errors
+      - run: blood check --all-errors
+      - run: blood lint --all-errors
+      - name: Build and smoke-test
+        run: |
+          blood build pastewarden.main -o ./dist/pastewarden
+          ./dist/pastewarden selftest
+          sh tests/smoke-clipboard.sh ./dist/pastewarden
+  deploy:
+    needs: verify
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,33 @@
+# PasteWarden v0.1.0
+
+The first public release is a local clipboard safety scanner written in Blood.
+It reports dangerous pattern classes without echoing clipboard contents, keeps
+clipboard text in process memory, and declares no network capability.
+
+## Included
+
+- Native `scan`, `watch`, `selftest`, `version`, and `help` commands
+- High-risk checks for private-key headers, GitHub and AWS token shapes,
+  selected API secrets, downloaded shell pipelines, and same-chain crypto
+  address swaps
+- Cautious detection for Bitcoin, Ethereum, and Tron-shaped addresses
+- 1 MiB inspection ceiling, bounded helper calls, duplicate suppression, and
+  opt-in `--clear-high`
+- Dependency-free static browser scanner with strict CSP and no outbound path
+- Linux x86_64 and macOS arm64 archives with adjacent SHA-256 files
+
+## Verification
+
+Each target is built from this tag with checksum-pinned Blood 0.0.28. Release
+CI runs 10 Blood unit tests, `blood check`, `blood lint`, the eight-group
+selftest, and the clipboard integration smoke suite before packaging.
+
+## Boundary
+
+PasteWarden is a pattern detector, not a guarantee. Unknown patterns and the
+race between clipboard inspection and paste remain possible. Linux real-desktop
+behavior is not claimed; CI exercises the Wayland path through a fake clipboard
+helper.
+
+**AI disclosure:** Created from scratch with Codex (OpenAI) assistance. The
+repository does not present this work as solely human-authored.

@@ -1,0 +1,7 @@
+Package {
+    name: "pastewarden"
+    version: "0.1.0"
+    entry: "pastewarden.main"
+    caps: [.Process, .Env, .Stdio, .Clock]
+    test_caps: [.Process, .Env, .Stdio, .Clock]
+}

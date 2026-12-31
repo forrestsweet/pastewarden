@@ -1,0 +1,87 @@
+namespace pastewarden
+
+/// Confidence and urgency of a finding. High findings can clear the clipboard when
+/// the user explicitly enables --clear-high.
+@derive(Copy, Eq, Ord, Show)
+pub enum Severity {
+    Info
+    Caution
+    High
+}
+
+@derive(Copy, Eq, Show)
+pub enum FindingKind {
+    PrivateKey
+    GitHubToken
+    AwsAccessKey
+    ApiSecret
+    ShellPaste
+    CryptoAddress
+    CryptoSwap
+    Oversize
+    Binary
+}
+
+@derive(Copy, Eq)
+pub struct Finding {
+    kind: FindingKind
+    severity: Severity
+}
+
+pub fn severity_rank(s: Severity) -> u8 {
+    match s {
+        .Info => 0u8
+        .Caution => 1u8
+        .High => 2u8
+    }
+}
+
+pub fn Severity.label(s: Severity) -> str {
+    match s {
+        .Info => "INFO"
+        .Caution => "CAUTION"
+        .High => "HIGH"
+    }
+}
+
+pub fn finding_for(kind: FindingKind) -> Finding {
+    match kind {
+        .PrivateKey => Finding { kind, severity: .High }
+        .GitHubToken => Finding { kind, severity: .High }
+        .AwsAccessKey => Finding { kind, severity: .High }
+        .ApiSecret => Finding { kind, severity: .High }
+        .ShellPaste => Finding { kind, severity: .High }
+        .CryptoAddress => Finding { kind, severity: .Caution }
+        .CryptoSwap => Finding { kind, severity: .High }
+        .Oversize => Finding { kind, severity: .High }
+        .Binary => Finding { kind, severity: .Info }
+    }
+}
+
+pub fn FindingKind.code(kind: FindingKind) -> str {
+    match kind {
+        .PrivateKey => "private-key"
+        .GitHubToken => "github-token"
+        .AwsAccessKey => "aws-access-key"
+        .ApiSecret => "api-secret"
+        .ShellPaste => "shell-paste"
+        .CryptoAddress => "crypto-address"
+        .CryptoSwap => "crypto-swap"
+        .Oversize => "clipboard-oversize"
+        .Binary => "binary-clipboard"
+    }
+}
+
+pub fn FindingKind.summary(kind: FindingKind) -> str {
+    match kind {
+        .PrivateKey => "private key header found"
+        .GitHubToken => "GitHub credential-shaped token found"
+        .AwsAccessKey => "AWS access-key ID pattern found"
+        .ApiSecret => "API credential pattern found"
+        .ShellPaste => "downloaded or decoded code is piped to an interpreter"
+        .CryptoAddress => "crypto address found; verify it before pasting"
+        .CryptoSwap => "clipboard changed to a different address on the same chain"
+        .Oversize => "clipboard exceeded the 1 MiB inspection limit"
+        .Binary => "clipboard is not UTF-8 text and was not inspected"
+    }
+}

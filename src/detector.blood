@@ -1,0 +1,335 @@
+namespace pastewarden
+
+pub const MAX_SCAN_BYTES: u64 = 1_048_576u64
+
+priv fn add_finding(mut out: Vec<Finding>, kind: FindingKind) {
+    let candidate = finding_for(kind)
+    for existing in out {
+        if existing.kind == kind {
+            return
+        }
+    }
+    out.push(candidate)
+}
+
+priv fn ascii_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+priv fn ascii_upper_or_digit(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8)
+}
+
+priv fn token_char(b: u8, allow_punctuation: bool) -> bool {
+    ascii_alnum(b) || b == 95u8 || (allow_punctuation && (b == 45u8 || b == 46u8))
+}
+
+priv fn prefix_has_run(text: str, prefix: str, minimum: u64, maximum: u64, allow_punctuation: bool, require_mixed: bool) -> bool {
+    if prefix.len() > text.len() {
+        return false
+    }
+    let at: u64 = 0u64
+    while at + prefix.len() <= text.len() {
+        if !starts_at(text, at, prefix) || !boundary_before(text, at) {
+            at += 1u64
+            continue
+        }
+        let n: u64 = 0u64
+        let seen_digit = false
+        let seen_letter = false
+        while at + prefix.len() + n < text.len() {
+            let b = text.byte(at + prefix.len() + n)
+            if !token_char(b, allow_punctuation) {
+                break
+            }
+            if b >= 48u8 && b <= 57u8 {
+                seen_digit = true
+            } else if (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) {
+                seen_letter = true
+            }
+            n += 1u64
+        }
+        if n >= minimum && (maximum == 0u64 || n <= maximum) {
+            if !require_mixed || (seen_digit && seen_letter) {
+                return true
+            }
+        }
+        at += 1u64
+    }
+    false
+}
+
+priv fn has_aws_key(text: str, prefix: str) -> bool {
+    let pieces = text.split(prefix)
+    for i in 1..pieces.len() {
+        let tail = pieces[i]
+        let n: u64 = 0u64
+        while n < tail.len() {
+            if !ascii_upper_or_digit(tail.byte(n)) {
+                break
+            }
+            n += 1u64
+        }
+        if n == 16u64 {
+            return true
+        }
+    }
+    false
+}
+
+pub fn looks_like_private_key(text: str) -> bool {
+    text.contains("-----BEGIN PRIVATE KEY-----")
+        || text.contains("-----BEGIN RSA PRIVATE KEY-----")
+        || text.contains("-----BEGIN EC PRIVATE KEY-----")
+        || text.contains("-----BEGIN OPENSSH PRIVATE KEY-----")
+        || text.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----")
+}
+
+pub fn looks_like_github_token(text: str) -> bool {
+    prefix_has_run(text, "ghp_", 20u64, 120u64, false, true)
+        || prefix_has_run(text, "gho_", 20u64, 120u64, false, true)
+        || prefix_has_run(text, "ghu_", 20u64, 120u64, false, true)
+        || prefix_has_run(text, "ghs_", 20u64, 120u64, false, true)
+        || prefix_has_run(text, "ghr_", 20u64, 120u64, false, true)
+        || prefix_has_run(text, "github_pat_", 30u64, 160u64, false, true)
+}
+
+pub fn looks_like_aws_key(text: str) -> bool {
+    has_aws_key(text, "AKIA") || has_aws_key(text, "ASIA")
+}
+
+pub fn looks_like_api_secret(text: str) -> bool {
+    prefix_has_run(text, "sk-", 20u64, 200u64, true, true)
+        || prefix_has_run(text, "AIza", 30u64, 60u64, false, true)
+        || prefix_has_run(text, "xoxb-", 16u64, 120u64, true, true)
+        || prefix_has_run(text, "xoxp-", 16u64, 120u64, true, true)
+        || prefix_has_run(text, "npm_", 25u64, 120u64, false, true)
+        || prefix_has_run(text, "rk_live_", 16u64, 120u64, false, true)
+        || prefix_has_run(text, "sk_live_", 16u64, 120u64, false, true)
+}
+
+priv fn normalized_ascii(text: str) -> str {
+    let lower = std.text.ascii_lower_str(text)
+    let compact = std.bytes.Bytes.with_capacity(lower.len())
+    let pending_space = false
+    for i in 0..lower.len() {
+        let b = lower.byte(i)
+        let whitespace = b == 32u8 || b == 9u8 || b == 10u8 || b == 11u8 || b == 12u8 || b == 13u8
+        if whitespace {
+            if compact.len() > 0u64 {
+                pending_space = true
+            }
+        } else {
+            if pending_space {
+                compact.push_byte(32u8)
+                pending_space = false
+            }
+            compact.push_byte(b)
+        }
+    }
+    compact.to_str() ?? ""
+}
+
+priv fn contains_any(text: str, needles: [str]) -> bool {
+    for needle in needles {
+        if text.contains(needle) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn looks_like_shell_paste(text: str) -> bool {
+    let s = normalized_ascii(text)
+    if contains_any(s, [
+        "| sh", "|sh", "| bash", "|bash", "| zsh", "|zsh", "| dash", "|dash",
+        "| ksh", "|ksh", "| pwsh", "|pwsh", "| powershell", "|powershell",
+        "bash <(curl", "sh <(curl", "source <(curl", ". <(curl",
+    ]) {
+        return true
+    }
+    if contains_any(s, [
+        "invoke-expression", "iex(", "iex ", "downloadstring(", "downloadfile(",
+        "frombase64string", "-encodedcommand", " -enc ",
+    ]) {
+        return true
+    }
+    contains_any(s, [
+        "mshta http", "mshta https", "mshta.exe http", "mshta.exe https",
+        "rundll32 javascript:", "regsvr32 /s /i:http", "certutil -urlcache",
+        "bitsadmin /transfer", "wscript //e:jscript http",
+    ])
+}
+
+priv fn starts_at(text: str, at: u64, prefix: str) -> bool {
+    if at + prefix.len() > text.len() {
+        return false
+    }
+    for i in 0..prefix.len() {
+        if text.byte(at + i) != prefix.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn ascii_base58(b: u8) -> bool {
+    ascii_alnum(b) && b != 48u8 && b != 79u8 && b != 73u8 && b != 108u8
+}
+
+priv fn ascii_lower_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 122u8)
+}
+
+priv fn ascii_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+priv fn boundary_before(text: str, at: u64) -> bool {
+    at == 0u64 || !ascii_alnum(text.byte(at - 1u64))
+}
+
+priv fn boundary_after(text: str, end: u64) -> bool {
+    end >= text.len() || !ascii_alnum(text.byte(end))
+}
+
+priv fn first_ethereum(text: str) -> Option<str> {
+    let lower = std.text.ascii_lower_str(text)
+    let at: u64 = 0u64
+    while at + 42u64 <= lower.len() {
+        if starts_at(lower, at, "0x") && boundary_before(lower, at) {
+            let n: u64 = 0u64
+            while n < 40u64 && ascii_hex(lower.byte(at + 2u64 + n)) {
+                n += 1u64
+            }
+            if n == 40u64 && boundary_after(lower, at + 42u64) {
+                return .Some(lower[at..at + 42u64].clone())
+            }
+        }
+        at += 1u64
+    }
+    .None
+}
+
+priv fn first_bech32(text: str) -> Option<str> {
+    let lower = std.text.ascii_lower_str(text)
+    let at: u64 = 0u64
+    while at + 14u64 <= lower.len() {
+        let is_v0 = starts_at(lower, at, "bc1q")
+        let is_v1 = starts_at(lower, at, "bc1p")
+        if (is_v0 || is_v1) && boundary_before(lower, at) {
+            let end = at
+            while end < lower.len() && ascii_lower_alnum(lower.byte(end)) {
+                end += 1u64
+            }
+            let len = end - at
+            let min_len: u64 = if is_v1 { 60u64 } else { 42u64 }
+            if len >= min_len && len <= 90u64 && boundary_after(lower, end) {
+                return .Some(lower[at..end].clone())
+            }
+        }
+        at += 1u64
+    }
+    .None
+}
+
+priv fn first_legacy_bitcoin(text: str) -> Option<str> {
+    let at: u64 = 0u64
+    while at < text.len() {
+        let b = text.byte(at)
+        if (b == 49u8 || b == 51u8) && boundary_before(text, at) {
+            let end = at
+            while end < text.len() && ascii_base58(text.byte(end)) {
+                end += 1u64
+            }
+            let len = end - at
+            if len >= 26u64 && len <= 35u64 && boundary_after(text, end) {
+                return .Some(text[at..end].clone())
+            }
+        }
+        at += 1u64
+    }
+    .None
+}
+
+pub fn first_bitcoin(text: str) -> Option<str> {
+    let bech = first_bech32(text)
+    if bech.is_some() {
+        return bech
+    }
+    first_legacy_bitcoin(text)
+}
+
+priv fn first_tron(text: str) -> Option<str> {
+    let at: u64 = 0u64
+    while at + 34u64 <= text.len() {
+        if text.byte(at) == 84u8 && boundary_before(text, at) {
+            let end = at
+            let digits: u64 = 0u64
+            while end < text.len() && ascii_base58(text.byte(end)) {
+                let b = text.byte(end)
+                if b >= 48u8 && b <= 57u8 {
+                    digits += 1u64
+                }
+                end += 1u64
+            }
+            let len = end - at
+            if len == 34u64 && digits > 0u64 && boundary_after(text, end) {
+                return .Some(text[at..end].clone())
+            }
+        }
+        at += 1u64
+    }
+    .None
+}
+
+pub fn has_crypto_address(text: str) -> bool {
+    first_bitcoin(text).is_some() || first_ethereum(text).is_some() || first_tron(text).is_some()
+}
+
+pub fn same_chain_address_changed(current: str, previous: str) -> bool {
+    if previous.is_empty() {
+        return false
+    }
+    let cb = first_bitcoin(current)
+    let pb = first_bitcoin(previous)
+    if cb is .Some(c) && pb is .Some(p) && c != p {
+        return true
+    }
+    let ce = first_ethereum(current)
+    let pe = first_ethereum(previous)
+    if ce is .Some(c) && pe is .Some(p) && c != p {
+        return true
+    }
+    let ct = first_tron(current)
+    let pt = first_tron(previous)
+    ct is .Some(c) && pt is .Some(p) && c != p
+}
+
+/// Inspect clipboard text without retaining or echoing it. `previous` is the prior
+/// clipboard snapshot held only in the watcher's process memory.
+pub fn detect(text: str, previous: str) -> Vec<Finding> {
+    let out = Vec.new<Finding>()
+    if looks_like_private_key(text) {
+        add_finding(mut out, .PrivateKey)
+    }
+    if looks_like_github_token(text) {
+        add_finding(mut out, .GitHubToken)
+    }
+    if looks_like_aws_key(text) {
+        add_finding(mut out, .AwsAccessKey)
+    }
+    if looks_like_api_secret(text) {
+        add_finding(mut out, .ApiSecret)
+    }
+    if looks_like_shell_paste(text) {
+        add_finding(mut out, .ShellPaste)
+    }
+    if same_chain_address_changed(text, previous) {
+        add_finding(mut out, .CryptoSwap)
+    }
+    if has_crypto_address(text) {
+        add_finding(mut out, .CryptoAddress)
+    }
+    out
+}

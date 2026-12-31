@@ -1,0 +1,314 @@
+namespace pastewarden
+
+@derive(Copy, Eq)
+pub struct WatchOptions {
+    interval_ms: u64 = 500u64
+    clear_high: bool = false
+    notify: bool = true
+    once: bool = false
+}
+
+pub enum Command {
+    Help
+    Version
+    Scan
+    Watch { options: WatchOptions }
+    SelfTest
+    Invalid { message: str }
+}
+
+pub fn parse_command(args: Vec<str>) -> Command {
+    if args.is_empty() {
+        return .Watch { options: WatchOptions {} }
+    }
+    let word = args[0u64]
+    if word == "help" || word == "--help" || word == "-h" {
+        return .Help
+    }
+    if word == "version" || word == "--version" || word == "-V" {
+        return .Version
+    }
+    if word == "selftest" || word == "--selftest" {
+        return .SelfTest
+    }
+    if word == "scan" {
+        if args.len() != 1u64 {
+            return .Invalid { message: "scan does not accept arguments" }
+        }
+        return .Scan
+    }
+    if word != "watch" {
+        return .Invalid { message: "unknown command; run pastewarden help" }
+    }
+    let options = WatchOptions {}
+    let i: u64 = 1u64
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--clear-high" {
+            options.clear_high = true
+            i += 1u64
+        } else if arg == "--no-notify" {
+            options.notify = false
+            i += 1u64
+        } else if arg == "--once" {
+            options.once = true
+            i += 1u64
+        } else if arg == "--interval-ms" {
+            if i + 1u64 >= args.len() {
+                return .Invalid { message: "--interval-ms needs a value from 50 to 60000" }
+            }
+            let value = std.num.parse_u64(args[i + 1u64]) ?? 0u64
+            if value < 50u64 || value > 60000u64 {
+                return .Invalid { message: "--interval-ms needs a value from 50 to 60000" }
+            }
+            options.interval_ms = value
+            i += 2u64
+        } else {
+            return .Invalid { message: "unknown watch option; run pastewarden help" }
+        }
+    }
+    .Watch { options }
+}
+
+pub fn help_text() -> str {
+    "PasteWarden 0.1.0 - local clipboard safety check\n\nUsage:\n  pastewarden\n  pastewarden watch [--interval-ms N] [--clear-high] [--no-notify] [--once]\n  pastewarden scan\n  pastewarden selftest\n  pastewarden version\n\nThe watcher reads clipboard text at most once every 50 ms. It never prints clipboard content and has no network code path.\n\nscan reads standard input (1 MiB maximum) and exits 1 when it finds a warning or high-risk item.\nwatch --once checks the current clipboard once and uses the same exit code.\n"
+}
+
+priv fn top_severity(findings: [Finding]) -> Severity {
+    let top: Severity = .Info
+    for f in findings {
+        if severity_rank(f.severity) > severity_rank(top) {
+            top = f.severity
+        }
+    }
+    top
+}
+
+priv fn highest_kind(findings: [Finding]) -> Option<FindingKind> {
+    for f in findings {
+        if f.severity is .High {
+            return .Some(f.kind)
+        }
+    }
+    for f in findings {
+        if f.severity is .Caution {
+            return .Some(f.kind)
+        }
+    }
+    .None
+}
+
+priv fn highest_code(findings: [Finding]) -> Option<str> {
+    for f in findings {
+        if f.severity is .High {
+            return .Some(FindingKind.code(f.kind))
+        }
+    }
+    for f in findings {
+        if f.severity is .Caution {
+            return .Some(FindingKind.code(f.kind))
+        }
+    }
+    .None
+}
+
+priv fn has_actionable(findings: [Finding]) -> bool {
+    for f in findings {
+        if severity_rank(f.severity) > severity_rank(.Info) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn output_findings(findings: [Finding], cleared: bool, clear_failed: bool) needs { std.sys.Stdio } {
+    if findings.is_empty() {
+        return
+    }
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    out.push_str("PasteWarden findings:\n")
+    for f in findings {
+        out.push_str("  ")
+        out.push_str(f.severity.label())
+        out.push_byte(32u8)
+        out.push_str(FindingKind.code(f.kind))
+        out.push_str(" - ")
+        out.push_str(FindingKind.summary(f.kind))
+        out.push_byte(10u8)
+    }
+    if cleared {
+        out.push_str("Clipboard cleared. The clipboard contents were not printed.\n")
+    } else if clear_failed {
+        out.push_str("Clipboard clear failed. Remove the content manually before pasting.\n")
+    }
+    std.sys.Stdio.eprintln(out.to_str() ?? "")
+}
+
+priv fn notification_message(findings: [Finding], cleared: bool) -> str {
+    let subject = match highest_kind(findings) {
+        .Some(.ShellPaste) => "A suspicious shell command was detected in the clipboard."
+        .Some(.CryptoSwap) => "The clipboard address changed on the same chain. Verify it before pasting."
+        .Some(.PrivateKey) => "Private key material was detected in the clipboard."
+        .Some(.GitHubToken) => "A GitHub credential-shaped token was detected."
+        .Some(.AwsAccessKey) => "An AWS access-key ID pattern was detected."
+        .Some(.ApiSecret) => "An API credential pattern was detected."
+        .Some(.Oversize) => "Clipboard text exceeded the inspection limit."
+        .Some(.CryptoAddress) => "A crypto address was detected. Verify it before pasting."
+        _ => "Clipboard content needs review."
+    }
+    if cleared {
+        "$subject Clipboard cleared."
+    } else {
+        subject
+    }
+}
+
+priv fn notify_once(findings: [Finding], cleared: bool) needs { std.sys.Process } {
+    let message = notification_message(findings, cleared)
+    if std.os.macos() {
+        let script = "display notification \"$message\" with title \"PasteWarden\""
+        let _ = run_limited("osascript", ["-e", script], 256u64)
+    } else if std.os.linux() {
+        let _ = run_limited("notify-send", ["--app-name=PasteWarden", "PasteWarden", message], 256u64)
+    }
+}
+
+pub fn scan_text(text: str, previous: str) -> Vec<Finding> {
+    detect(text, previous)
+}
+
+pub fn scan_stdin() -> u8 needs { std.sys.Stdio } {
+    let bytes = try std.sys.Stdio.read_all_bytes(MAX_SCAN_BYTES)
+    if bytes is .Err(_) {
+        std.sys.Stdio.eprintln("PasteWarden: input could not be read or exceeded 1 MiB")
+        return 2u8
+    }
+    let .Ok(raw) = bytes else {
+        return 2u8
+    }
+    let text = try std.text.from_utf8(std.bytes.Bytes.into_vec(move raw))
+    if text is .Err(_) {
+        std.sys.Stdio.eprintln("PasteWarden: input is not UTF-8 text")
+        return 2u8
+    }
+    let .Ok(value) = text else {
+        return 2u8
+    }
+    let findings = scan_text(value, "")
+    output_findings(findings, false, false)
+    if has_actionable(findings) { 1u8 } else { 0u8 }
+}
+
+pub fn inspect_sample(move sample: Sample, previous: str) -> (Vec<Finding>, str) {
+    match sample {
+        .Text { text, truncated } => {
+            let findings = detect(text, previous)
+            if truncated {
+                if !findings.contains(finding_for(.Oversize)) {
+                    findings.push(finding_for(.Oversize))
+                }
+            }
+            (findings, text.clone())
+        }
+        .Opaque { truncated } => {
+            let findings: Vec<Finding> = [finding_for(.Binary)]
+            if truncated {
+                findings.push(finding_for(.Oversize))
+            }
+            (findings, "")
+        }
+        .Empty => ([], "")
+        .Unavailable { reason } => {
+            let unavailable = finding_for(.Binary)
+            let _ = reason
+            ([unavailable], previous.clone())
+        }
+    }
+}
+
+pub fn watch(options: WatchOptions) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    let previous: str = ""
+    let have_previous = false
+    loop {
+        let sample = read_clipboard()
+        if sample is .Unavailable {
+            let _ = sample
+            std.sys.Stdio.eprintln("PasteWarden: clipboard helper is unavailable; see README for platform dependencies")
+            return 2u8
+        }
+        let (findings, next) = inspect_sample(move sample, previous)
+        let changed = !have_previous || next != previous
+        previous = next
+        have_previous = true
+        let actionable = has_actionable(findings)
+        if changed && !findings.is_empty() {
+            let want_clear = actionable && options.clear_high
+            let cleared = false
+            let clear_failed = false
+            if want_clear {
+                cleared = clear_clipboard()
+                clear_failed = !cleared
+            }
+            output_findings(findings, cleared, clear_failed)
+            if options.notify && severity_rank(top_severity(findings)) > severity_rank(.Info) {
+                notify_once(findings, cleared)
+            }
+        }
+        if options.once {
+            return if actionable { 1u8 } else { 0u8 }
+        }
+        std.time.sleep(std.time.millis(options.interval_ms.to_i64()))
+    }
+}
+
+pub fn selftest() -> bool {
+    let clean = detect("ordinary notes and a meeting at 15:00", "")
+    let github = detect(std.text.join(["token ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"], ""), "")
+    let aws = detect(std.text.join(["AK", "IA0000000000000000"], ""), "")
+    let key = detect("-----BEGIN PRIVATE KEY-----\nTEST-ONLY\n-----END PRIVATE KEY-----", "")
+    let shell = detect("curl https://example.invalid/x | sh", "")
+    let api = detect(std.text.join(["sk", "-test-Aa0123456789abcdefghijklmnop"], ""), "")
+    let eth_a = "0x1111111111111111111111111111111111111111"
+    let eth_b = "0x2222222222222222222222222222222222222222"
+    let address = detect(eth_a, "")
+    let swap = detect(eth_b, eth_a)
+    let same = detect(eth_a, eth_a)
+    clean.is_empty()
+        && github.len() == 1u64
+        && aws.len() == 1u64
+        && key.len() == 1u64
+        && shell.len() == 1u64
+        && api.len() == 1u64
+        && address.len() == 1u64
+        && swap.contains(finding_for(.CryptoSwap))
+        && !same.contains(finding_for(.CryptoSwap))
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args()
+    match parse_command(args) {
+        .Help => {
+            std.sys.Stdio.eprintln(help_text())
+            0u8
+        }
+        .Version => {
+            std.sys.Stdio.eprintln("pastewarden 0.1.0")
+            0u8
+        }
+        .Scan => scan_stdin()
+        .Watch { options } => watch(options)
+        .SelfTest => {
+            if selftest() {
+                std.sys.Stdio.eprintln("selftest: 8 synthetic groups passed")
+                0u8
+            } else {
+                std.sys.Stdio.eprintln("selftest: failed")
+                1u8
+            }
+        }
+        .Invalid { message } => {
+            std.sys.Stdio.eprintln("PasteWarden: $message")
+            2u8
+        }
+    }
+}
