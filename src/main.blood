@@ -71,7 +71,7 @@ pub fn parse_command(args: Vec<str>) -> Command {
 }
 
 pub fn help_text() -> str {
-    "PasteWarden 0.1.0 - local clipboard safety check\n\nUsage:\n  pastewarden\n  pastewarden watch [--interval-ms N] [--clear-high] [--no-notify] [--once]\n  pastewarden scan\n  pastewarden selftest\n  pastewarden version\n\nThe watcher reads clipboard text at most once every 50 ms. It never prints clipboard content and has no network code path.\n\nscan reads standard input (1 MiB maximum) and exits 1 when it finds a warning or high-risk item.\nwatch --once checks the current clipboard once and uses the same exit code.\n"
+    "PasteWarden 0.2.0 - local clipboard safety check\n\nUsage:\n  pastewarden\n  pastewarden watch [--interval-ms N] [--clear-high] [--no-notify] [--once]\n  pastewarden scan\n  pastewarden selftest\n  pastewarden version\n\nThe watcher reads clipboard text at most once every 50 ms. It never prints clipboard content and has no network code path.\n\nscan reads standard input (1 MiB maximum) and exits 1 when it finds a warning or high-risk item.\nwatch --once checks the current clipboard once and uses the same exit code.\n"
 }
 
 priv fn top_severity(findings: [Finding]) -> Severity {
@@ -199,10 +199,13 @@ pub fn scan_stdin() -> u8 needs { std.sys.Stdio } {
     if has_actionable(findings) { 1u8 } else { 0u8 }
 }
 
-pub fn inspect_sample(move sample: Sample, previous: str) -> (Vec<Finding>, str) {
+pub fn inspect_sample(
+    move sample: Sample,
+    known: KnownAddresses,
+) -> (Vec<Finding>, str) {
     match sample {
         .Text { text, truncated } => {
-            let findings = detect(text, previous)
+            let findings = detect_with_history(text, known)
             if truncated {
                 if !findings.contains(finding_for(.Oversize)) {
                     findings.push(finding_for(.Oversize))
@@ -221,13 +224,14 @@ pub fn inspect_sample(move sample: Sample, previous: str) -> (Vec<Finding>, str)
         .Unavailable { reason } => {
             let unavailable = finding_for(.Binary)
             let _ = reason
-            ([unavailable], previous.clone())
+            ([unavailable], "")
         }
     }
 }
 
 pub fn watch(options: WatchOptions) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     let previous: str = ""
+    let known = KnownAddresses {}
     let have_previous = false
     loop {
         let sample = read_clipboard()
@@ -236,7 +240,19 @@ pub fn watch(options: WatchOptions) -> u8 needs { std.sys.Process, std.sys.Env, 
             std.sys.Stdio.eprintln("PasteWarden: clipboard helper is unavailable; see README for platform dependencies")
             return 2u8
         }
-        let (findings, next) = inspect_sample(move sample, previous)
+        let (findings, next) = inspect_sample(move sample, known)
+        let next_bitcoin = first_bitcoin(next)
+        if next_bitcoin is .Some(address) {
+            known.bitcoin = address
+        }
+        let next_ethereum = first_ethereum(next)
+        if next_ethereum is .Some(address) {
+            known.ethereum = address
+        }
+        let next_tron = first_tron(next)
+        if next_tron is .Some(address) {
+            known.tron = address
+        }
         let changed = !have_previous || next != previous
         previous = next
         have_previous = true
@@ -273,6 +289,7 @@ pub fn selftest() -> bool {
     let address = detect(eth_a, "")
     let swap = detect(eth_b, eth_a)
     let same = detect(eth_a, eth_a)
+    let remembered_swap = detect_with_history(eth_b, KnownAddresses { ethereum: eth_a })
     clean.is_empty()
         && github.len() == 1u64
         && aws.len() == 1u64
@@ -282,6 +299,7 @@ pub fn selftest() -> bool {
         && address.len() == 1u64
         && swap.contains(finding_for(.CryptoSwap))
         && !same.contains(finding_for(.CryptoSwap))
+        && remembered_swap.contains(finding_for(.CryptoSwap))
 }
 
 pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
@@ -292,14 +310,14 @@ pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys
             0u8
         }
         .Version => {
-            std.sys.Stdio.eprintln("pastewarden 0.1.0")
+            std.sys.Stdio.eprintln("pastewarden 0.2.0")
             0u8
         }
         .Scan => scan_stdin()
         .Watch { options } => watch(options)
         .SelfTest => {
             if selftest() {
-                std.sys.Stdio.eprintln("selftest: 8 synthetic groups passed")
+                std.sys.Stdio.eprintln("selftest: 10 synthetic groups passed")
                 0u8
             } else {
                 std.sys.Stdio.eprintln("selftest: failed")

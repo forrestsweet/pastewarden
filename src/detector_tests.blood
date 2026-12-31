@@ -47,6 +47,15 @@ test "Ethereum address changes on the same chain are swaps" {
     assert !same_chain_address_changed(b, "")
 }
 
+test "address memory survives unrelated clipboard copies" {
+    let a = "0x1111111111111111111111111111111111111111"
+    let b = "0x2222222222222222222222222222222222222222"
+    let remembered = KnownAddresses { ethereum: a.clone() }
+    assert detect_with_history("unrelated notes", remembered).is_empty()
+    assert detect_with_history(b, remembered).contains(finding_for(.CryptoSwap))
+    assert !detect_with_history(a, remembered).contains(finding_for(.CryptoSwap))
+}
+
 test "Bitcoin, Tron, and boundary handling" {
     let btc = "bc1q0123456789abcdefghijklmnopqrstuvwxyz0123456789"
     let tron = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"

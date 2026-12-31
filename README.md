@@ -24,7 +24,7 @@ never clipboard contents, and has no network capability in the native build.
 | `api-secret` | High | Selected `sk-`, `AIza`, Slack, npm, and Stripe-style patterns |
 | `shell-paste` | High | Downloaded or decoded code piped to a shell, including common PowerShell and Windows download paths |
 | `crypto-address` | Caution | Bitcoin, Ethereum, or Tron-shaped address |
-| `crypto-swap` | High | A different address on the same chain replaces the previous clipboard address |
+| `crypto-swap` | High | A different address appears for a chain previously observed in the same watcher session |
 | `clipboard-oversize` | High | Input exceeds the 1 MiB inspection ceiling |
 | `binary-clipboard` | Info | Non-UTF-8 clipboard bytes were not inspected |
 
@@ -117,7 +117,8 @@ desktop session has not yet been exercised in the release evidence.
 - The Blood package declares only `.Process`, `.Env`, `.Stdio`, and `.Clock`.
   There is no network capability or HTTP client in the native code.
 - Clipboard text is held only in process memory. The watcher keeps the previous
-  snapshot for change detection and does not persist it.
+  snapshot for change detection and the last observed address for each
+  recognized chain; either is cleared when the process exits.
 - Findings print a stable code and explanation. Clipboard content is not
   included in terminal output, notifications, logs, or test fixtures.
 - `scan` rejects input above 1 MiB. Clipboard helper calls have a 1.5-second
@@ -142,9 +143,10 @@ PasteWarden is a defensive aid, not a guarantee.
 - A clipboard helper or process can be replaced by a compromised local
   environment. PasteWarden does not attest the integrity of `pbpaste`,
   `wl-paste`, `xclip`, PowerShell, or desktop notifications.
-- Address-swap detection compares the current clipboard with the previous
-  snapshot in the same process. Restarting the watcher, clearing state, or
-  copying across chains changes what can be compared.
+- Address-swap detection remembers the last observed address separately for
+  Bitcoin, Ethereum, and Tron for the lifetime of the watcher process. An
+  unrelated clipboard copy does not erase that memory. Restarting the watcher
+  clears it, and an address whose shape is not recognized does not update it.
 - The browser scanner duplicates the detector in JavaScript so the page remains
   dependency-free and network-isolated. The native Blood executable and web
   detector share behavior by tests and review, not a generated common module.
@@ -153,14 +155,15 @@ PasteWarden is a defensive aid, not a guarantee.
 
 ## Verification
 
-At `v0.1.0`, the repository includes:
+At `v0.2.0`, the repository includes:
 
-- 10 Blood unit tests covering all detector families, input boundaries, binary
-  opacity, and CLI parsing
+- 11 Blood unit tests covering all detector families, input boundaries, binary
+  opacity, address memory across unrelated copies, and CLI parsing
 - `blood check` passing and `blood lint` reporting zero findings
-- an eight-group native `selftest`
+- a ten-group native `selftest`
 - a clipboard integration smoke test for `watch --once`, `--clear-high`,
-  content suppression, and duplicate suppression, run on macOS and Linux CI
+  content suppression, duplicate suppression, and remembered same-chain
+  address swaps across unrelated copies, run on macOS and Linux CI
 - a hardened static page check for desktop and mobile layouts, keyboard and
   clipboard interactions, resource loading, horizontal overflow, and absence
   of external network requests
@@ -168,7 +171,7 @@ At `v0.1.0`, the repository includes:
 The release workflow builds the Linux x86_64 archive from the tagged commit
 with a checksum-pinned Blood 0.0.28 toolchain. The macOS arm64 archive is built
 from the same tagged commit and pinned compiler on Apple-silicon macOS; both
-run the same 10 tests, selftest, lint, and clipboard smoke suite before
+run the same 11 tests, selftest, lint, and clipboard smoke suite before
 packaging. Each archive has an adjacent `.sha256` file.
 
 ## Contributing

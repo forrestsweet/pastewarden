@@ -65,4 +65,23 @@ kill "$watcher" 2>/dev/null || true
 wait "$watcher" 2>/dev/null || true
 [ "$(grep -c 'github-token' "$tmp/watch.err")" -eq 1 ]
 
+eth_a='0x1111111111111111111111111111111111111111'
+eth_b='0x2222222222222222222222222222222222222222'
+: >"$PASTEWARDEN_TEST_CLIPBOARD"
+"$bin" watch --no-notify --interval-ms 50 >"$tmp/memory.out" 2>"$tmp/memory.err" &
+watcher=$!
+sleep 0.2
+printf '%s\n' "$eth_a" >"$PASTEWARDEN_TEST_CLIPBOARD"
+sleep 0.2
+printf 'unrelated clipboard notes\n' >"$PASTEWARDEN_TEST_CLIPBOARD"
+sleep 0.2
+printf '%s\n' "$eth_b" >"$PASTEWARDEN_TEST_CLIPBOARD"
+sleep 0.3
+kill "$watcher" 2>/dev/null || true
+wait "$watcher" 2>/dev/null || true
+[ "$(grep -c 'crypto-address' "$tmp/memory.err")" -eq 2 ]
+[ "$(grep -c 'crypto-swap' "$tmp/memory.err")" -eq 1 ]
+! grep -q "$eth_a" "$tmp/memory.out" "$tmp/memory.err"
+! grep -q "$eth_b" "$tmp/memory.out" "$tmp/memory.err"
+
 printf 'smoke: clipboard integration passed\n'

@@ -306,6 +306,39 @@ pub fn same_chain_address_changed(current: str, previous: str) -> bool {
     ct is .Some(c) && pt is .Some(p) && c != p
 }
 
+/// Compare addresses with the last observed address for each chain. Keeping
+/// per-chain memory prevents an unrelated clipboard copy from erasing the only
+/// comparison point for a later swap.
+@derive(Eq)
+pub struct KnownAddresses {
+    bitcoin: str = ""
+    ethereum: str = ""
+    tron: str = ""
+}
+
+pub fn detect_with_history(text: str, known: KnownAddresses) -> Vec<Finding> {
+    let out = detect(text, "")
+    if !known.bitcoin.is_empty() {
+        let current = first_bitcoin(text)
+        if current is .Some(address) && address != known.bitcoin {
+            add_finding(mut out, .CryptoSwap)
+        }
+    }
+    if !known.ethereum.is_empty() {
+        let current = first_ethereum(text)
+        if current is .Some(address) && address != known.ethereum {
+            add_finding(mut out, .CryptoSwap)
+        }
+    }
+    if !known.tron.is_empty() {
+        let current = first_tron(text)
+        if current is .Some(address) && address != known.tron {
+            add_finding(mut out, .CryptoSwap)
+        }
+    }
+    out
+}
+
 /// Inspect clipboard text without retaining or echoing it. `previous` is the prior
 /// clipboard snapshot held only in the watcher's process memory.
 pub fn detect(text: str, previous: str) -> Vec<Finding> {
