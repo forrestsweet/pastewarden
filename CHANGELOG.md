@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.1 - 2027-01-01
+
+- Rebuilt and re-verified PasteWarden on Blood 0.0.30 (released upstream on
+  2027-01-01): all 11 Blood unit tests, `blood check`, `blood lint`, the
+  ten-group native selftest, and the clipboard integration smoke test pass.
+- Updated the checksum-pinned compiler in the Verify, Release, and Pages
+  workflows to the official Blood 0.0.30 Linux x86_64 asset.
+- Documented the Blood 0.0.30 AArch64 toolchain floor (Apple Clang 17+ or
+  upstream Clang 18+).
+- No detector behavior or CLI command surface changed in this release.
+
+Codex (OpenAI) assisted with the toolchain verification, release
+documentation, and packaging.
+
 ## v0.2.0 - 2027-01-01
 
 - Kept the last observed Bitcoin, Ethereum, and Tron-shaped address for each

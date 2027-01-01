@@ -71,7 +71,7 @@ pub fn parse_command(args: Vec<str>) -> Command {
 }
 
 pub fn help_text() -> str {
-    "PasteWarden 0.2.0 - local clipboard safety check\n\nUsage:\n  pastewarden\n  pastewarden watch [--interval-ms N] [--clear-high] [--no-notify] [--once]\n  pastewarden scan\n  pastewarden selftest\n  pastewarden version\n\nThe watcher reads clipboard text at most once every 50 ms. It never prints clipboard content and has no network code path.\n\nscan reads standard input (1 MiB maximum) and exits 1 when it finds a warning or high-risk item.\nwatch --once checks the current clipboard once and uses the same exit code.\n"
+    "PasteWarden 0.2.1 - local clipboard safety check\n\nUsage:\n  pastewarden\n  pastewarden watch [--interval-ms N] [--clear-high] [--no-notify] [--once]\n  pastewarden scan\n  pastewarden selftest\n  pastewarden version\n\nThe watcher reads clipboard text at most once every 50 ms. It never prints clipboard content and has no network code path.\n\nscan reads standard input (1 MiB maximum) and exits 1 when it finds a warning or high-risk item.\nwatch --once checks the current clipboard once and uses the same exit code.\n"
 }
 
 priv fn top_severity(findings: [Finding]) -> Severity {
@@ -310,7 +310,7 @@ pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys
             0u8
         }
         .Version => {
-            std.sys.Stdio.eprintln("pastewarden 0.2.0")
+            std.sys.Stdio.eprintln("pastewarden 0.2.1")
             0u8
         }
         .Scan => scan_stdin()

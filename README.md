@@ -50,9 +50,11 @@ clipboard path uses the built-in `pbpaste` and `pbcopy` commands.
 
 ### Build from source
 
-PasteWarden targets Blood **0.0.28**. The official compiler assets and digests
+PasteWarden targets Blood **0.0.30**. The official compiler assets and digests
 are published by the
-[Blood 0.0.28 release](https://github.com/anomalyco/blood/releases/tag/v0.0.28).
+[Blood 0.0.30 release](https://github.com/anomalyco/blood/releases/tag/v0.0.30).
+Non-Windows AArch64 targets, including macOS arm64 and Linux arm64, need Apple
+Clang 17+ or upstream Clang 18+; other targets keep the Clang 16+ floor.
 
 ```sh
 blood test --all-errors
@@ -155,7 +157,7 @@ PasteWarden is a defensive aid, not a guarantee.
 
 ## Verification
 
-At `v0.2.0`, the repository includes:
+At `v0.2.1`, the repository includes:
 
 - 11 Blood unit tests covering all detector families, input boundaries, binary
   opacity, address memory across unrelated copies, and CLI parsing
@@ -169,7 +171,7 @@ At `v0.2.0`, the repository includes:
   of external network requests
 
 The release workflow builds the Linux x86_64 archive from the tagged commit
-with a checksum-pinned Blood 0.0.28 toolchain. The macOS arm64 archive is built
+with a checksum-pinned Blood 0.0.30 toolchain. The macOS arm64 archive is built
 from the same tagged commit and pinned compiler on Apple-silicon macOS; both
 run the same 11 tests, selftest, lint, and clipboard smoke suite before
 packaging. Each archive has an adjacent `.sha256` file.
